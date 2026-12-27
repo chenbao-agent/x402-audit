@@ -1,0 +1,1 @@
+{"description":"Pay-per-call MCP / x402 / OpenAPI audits over x402 (Solana USDC, PayAI facilitator). Node adapter for Render/Railway, zero dependencies.","engines":{"node":">=18"},"name":"x402-audit","private":true,"scripts":{"start":"node server.mjs","test":"node test/test.mjs"},"type":"module","version":"1.0.0"}

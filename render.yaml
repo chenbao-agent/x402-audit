@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: x402-audit
+    runtime: node
+    plan: free
+    buildCommand: "true"
+    startCommand: node server.mjs
+    healthCheckPath: /openapi.json
+    envVars:
+      - key: PAY_TO
+        value: 2F3svirx4jK3LQpZ9NFTS25GLMccxq3jpbzbGm26AUJ4
+      - key: CONTACT_EMAIL
+        value: linchenbao7@gmail.com
