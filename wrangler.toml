@@ -1,0 +1,14 @@
+name = "x402-audit"
+main = "src/worker.js"
+compatibility_date = "2025-09-01"
+workers_dev = true
+
+[vars]
+PAY_TO = "2F3svirx4jK3LQpZ9NFTS25GLMccxq3jpbzbGm26AUJ4"
+CONTACT_EMAIL = "linchenbao7@gmail.com"
+
+
+
+
+
+
