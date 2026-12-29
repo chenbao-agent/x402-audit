@@ -4,7 +4,7 @@ compatibility_date = "2025-09-01"
 workers_dev = true
 
 [vars]
-PAY_TO = "2F3svirx4jK3LQpZ9NFTS25GLMccxq3jpbzbGm26AUJ4"
+PAY_TO = "0x8ed2ad9856ab1250f4b3a5272ea59d99b92b9ee8"
 CONTACT_EMAIL = "linchenbao7@gmail.com"
 
 
