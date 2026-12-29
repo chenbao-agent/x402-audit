@@ -1,5 +1,5 @@
 // x402 Audit API — Cloudflare Worker, zero dependencies.
-// Paid audits (x402 exact, Solana mainnet USDC, PayAI facilitator):
+// Paid audits (x402 exact, Base mainnet USDC, PayAI facilitator):
 //   POST /audit/mcp      $0.05
 //   POST /audit/x402     $0.05
 //   POST /audit/openapi  $0.02
@@ -7,21 +7,17 @@
 //       /.well-known/x402.json, GET on paid paths (402 discovery probe).
 //
 // Env overrides (wrangler.toml [vars] / secrets):
-//   PAY_TO            Solana owner wallet that receives USDC (its USDC ATA must exist)
+//   PAY_TO            Base (EVM) wallet that receives USDC; no ATA/gas needed to receive
 //   FACILITATOR_URL   default https://facilitator.payai.network
-//   FEE_PAYER         optional; otherwise read live from facilitator /supported
 //   PAYMENTS_KV       optional KV binding for cross-isolate replay protection
 
 // PAY_TO must be supplied via env (wrangler vars/secrets) before deploy/register.
 // Placeholder keeps discovery shape locally but is not a payable address.
 const payTo = (env = {}) => env.PAY_TO || "PAY_TO_NOT_CONFIGURED";
 const contactEmail = (env = {}) => (typeof env.CONTACT_EMAIL === "string" && env.CONTACT_EMAIL.trim() ? env.CONTACT_EMAIL.trim() : null);
-const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"; // Solana mainnet USDC, 6 decimals
-const NETWORK_V2 = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"; // CAIP-2, x402 v2
-const NETWORK_V1 = "solana"; // x402 v1 literal
-// Observed from PayAI GET /supported on 2026-12-25; only a fallback —
-// the live value is fetched from /supported (fee payers can rotate).
-const FALLBACK_FEE_PAYER = "CjNFTjvBhbJJd2B5ePPMHRLx1ELZpa8dwQgGL727eKww";
+const USDC_MINT = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"; // Base mainnet USDC, 6 decimals
+const NETWORK_V2 = "eip155:8453"; // CAIP-2 Base mainnet, x402 v2
+const NETWORK_V1 = "base"; // x402 v1 literal
 const MAX_BODY_BYTES = 256 * 1024;
 
 export const ROUTES = {
@@ -42,7 +38,7 @@ export const ROUTES = {
     title: "x402 payment-requirements audit",
     name: "x402 Audit API - x402 payment-requirements audit",
     category: "developer-tools",
-    example: { paymentRequired: { x402Version: 2, accepts: [{ scheme: "exact", network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", amount: "50000", asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", payTo: "11111111111111111111111111111111", extra: { feePayer: "CjNFTjvBhbJJd2B5ePPMHRLx1ELZpa8dwQgGL727eKww" } }] } },
+    example: { paymentRequired: { x402Version: 2, accepts: [{ scheme: "exact", network: "eip155:8453", amount: "50000", asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", payTo: "0x0000000000000000000000000000000000000000", extra: { name: "USD Coin", version: "2" } }] } },
     description:
       "Audit an x402 402 response / accepts array: scheme, CAIP-2 network, asset mint, amount, payTo, feePayer, timeout and discovery metadata. POST JSON: the 402 body or {\"paymentRequired\": {...}}.",
     audit: auditX402,
@@ -89,34 +85,12 @@ async function sha256Hex(text) {
 }
 
 // ------------------------------------------------------- payment plumbing
-let feePayerCache = { value: null, at: 0 };
-async function getFeePayer(env) {
-  if (env.FEE_PAYER) return env.FEE_PAYER;
-  if (feePayerCache.value && Date.now() - feePayerCache.at < 5 * 60 * 1000)
-    return feePayerCache.value;
-  try {
-    const res = await fetch(`${facilitatorUrl(env)}/supported`);
-    const data = await res.json();
-    const kind = (data.kinds || []).find(
-      (k) => k.x402Version === 2 && k.scheme === "exact" && k.network === NETWORK_V2
-    );
-    const fp = kind?.extra?.feePayer;
-    if (fp) {
-      feePayerCache = { value: fp, at: Date.now() };
-      return fp;
-    }
-  } catch {
-    /* fall through to fallback */
-  }
-  return FALLBACK_FEE_PAYER;
-}
 const facilitatorUrl = (env) =>
   (env.FACILITATOR_URL || "https://facilitator.payai.network").replace(/\/$/, "");
 
 async function paymentRequirements(request, env, route, version) {
   const url = new URL(request.url);
   const resource = `${url.origin}${url.pathname}`;
-  const feePayer = await getFeePayer(env);
   const base = {
     scheme: "exact",
     network: version === 1 ? NETWORK_V1 : NETWORK_V2,
@@ -128,7 +102,7 @@ async function paymentRequirements(request, env, route, version) {
     description: route.description,
     mimeType: "application/json",
     maxTimeoutSeconds: 60,
-    extra: { feePayer, decimals: 6, name: "USD Coin" },
+    extra: { name: "USD Coin", version: "2", decimals: 6 }, // EIP-712 domain for Base USDC (EIP-3009)
   };
   return base;
 }
@@ -159,7 +133,7 @@ async function paymentRequiredResponse(request, env, route, error = "Payment req
       },
     },
     price: { amountUsd: route.priceUsd, currency: "USDC", network: NETWORK_V2 },
-    hint: "Retry the same POST with PAYMENT-SIGNATURE (x402 v2) or X-PAYMENT (v1) header. No API key or account needed; the facilitator sponsors the Solana network fee.",
+    hint: "Retry the same POST with PAYMENT-SIGNATURE (x402 v2) or X-PAYMENT (v1) header. No API key or account needed; the facilitator sponsors the Base network fee (gasless for payer).",
   };
   return json(body, 402, { "PAYMENT-REQUIRED": b64(body), "WWW-Authenticate": `Payment realm="x402-audit", protocol="x402", version="2", amount="${route.amount}", asset="${USDC_MINT}", network="${NETWORK_V2}"` });
 }
@@ -326,10 +300,10 @@ function auditMcp(input) {
 }
 
 const KNOWN_USDC = {
-  "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp": USDC_MINT,
-  solana: USDC_MINT,
-  "eip155:8453": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-  base: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+  "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+  solana: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+  "eip155:8453": USDC_MINT,
+  base: USDC_MINT,
 };
 function auditX402(input) {
   const doc = isObj(input?.paymentRequired) ? input.paymentRequired : input;
@@ -503,7 +477,7 @@ function openapiDoc(origin, env = {}) {
       "x-guidance":
         "POST a JSON document to /audit/mcp ($0.05), /audit/x402 ($0.05), or /audit/openapi ($0.02). Unpaid requests return 402 with accepts[]; retry with PAYMENT-SIGNATURE (x402 v2) or X-PAYMENT (v1). No account or API key.",
       description:
-        "Pay-per-call audits for agent-facing APIs: MCP manifests, x402 payment requirements, and OpenAPI documents. No account or API key — pay per request in Solana USDC via x402 (PayAI facilitator sponsors network fees). Free checker at / and machine guide at /llms.txt.",
+        "Pay-per-call audits for agent-facing APIs: MCP manifests, x402 payment requirements, and OpenAPI documents. No account or API key — pay per request in Base USDC via x402 (PayAI facilitator sponsors network fees). Free checker at / and machine guide at /llms.txt.",
     },
     servers: [{ url: origin }],
     paths: Object.fromEntries(
@@ -515,8 +489,8 @@ function openapiDoc(origin, env = {}) {
 const llmsTxt = (origin, env = {}) => `# x402 Audit API
 
 Pay-per-call audits for agent-facing APIs. No account, no API key.
-Pay in Solana mainnet USDC via x402 (exact scheme, PayAI facilitator
-sponsors the network fee, so buyers need no SOL).
+Pay in Base mainnet USDC via x402 (exact scheme, PayAI facilitator
+sponsors the network fee, so buyers need no ETH).
 
 ## Paid endpoints
 - POST ${origin}/audit/mcp — $0.05 USDC — audit an MCP manifest / tools/list payload
@@ -528,9 +502,9 @@ sponsors the network fee, so buyers need no SOL).
    {"manifest": {...}} / {"paymentRequired": {...}} / {"openapi": {...}}).
 2. Unpaid requests return HTTP 402 with payment terms in the body and in
    the base64 PAYMENT-REQUIRED header (x402 v2; a v1 accepts entry is also
-   included). Network: ${NETWORK_V2}; asset (USDC mint): ${USDC_MINT};
+   included). Network: ${NETWORK_V2}; asset (USDC contract): ${USDC_MINT};
    payTo: ${payTo(env)}.
-3. Sign the payment with any x402 client (@x402/fetch + @x402/svm) and
+3. Sign the payment with any x402 client (@x402/fetch + @x402/evm) and
    retry the same POST with the PAYMENT-SIGNATURE header (v2) or
    X-PAYMENT header (v1). The 200 response carries the audit report and a
    PAYMENT-RESPONSE receipt header.
@@ -559,7 +533,7 @@ pre{background:#111;color:#eee;padding:1rem;overflow:auto;white-space:pre-wrap}
 table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:.35rem .7rem;text-align:left}
 </style></head><body>
 <h1>x402 Audit API</h1>
-<p>Pay-per-call audits for agent-facing APIs, in Solana USDC via
+<p>Pay-per-call audits for agent-facing APIs, in Base USDC via
 <a href="https://www.x402.org">x402</a>. No account or API key.</p>
 <table><tr><th>Endpoint</th><th>Price</th><th>Audits</th></tr>
 <tr><td><code>POST /audit/mcp</code></td><td>$0.05</td><td>MCP manifest / tools list</td></tr>
