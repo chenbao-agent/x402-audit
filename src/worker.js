@@ -109,10 +109,10 @@ async function paymentRequirements(request, env, route, version) {
 
 async function paymentRequiredResponse(request, env, route, error = "Payment required") {
   const url = new URL(request.url);
-  const accepts = [
-    await paymentRequirements(request, env, route, 2),
-    await paymentRequirements(request, env, route, 1),
-  ];
+  // v2 only: x402scan validation rejects a v1 "base" network entry in a
+  // v2 accepts array (network must be CAIP-2). v1 X-PAYMENT payloads are
+  // still verified in verifyPayment; only the advertised accepts changed.
+  const accepts = [await paymentRequirements(request, env, route, 2)];
   const body = {
     x402Version: 2,
     error,
